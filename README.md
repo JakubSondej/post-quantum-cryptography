@@ -1,6 +1,6 @@
 # Kryptografia postkwantowa na STM32F446RE: ML-KEM vs ECDH
 
-Projekt studyjny: *Analiza możliwości zastosowania kryptografii postkwantowej w systemach IoT
+*Analiza możliwości zastosowania kryptografii postkwantowej w systemach IoT
 opartych na mikrokontrolerach STM32*. Program mierzy na płytce **NUCLEO-F446RE** (Cortex-M4F,
 512 KB Flash, 128 KB RAM, **168 MHz**):
 
