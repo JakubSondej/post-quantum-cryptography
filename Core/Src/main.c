@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include "bench.h"
 #include "kem_link.h"
+#include "w5500_port.h"
 
 /* USER CODE END Includes */
 
@@ -105,6 +106,9 @@ int main(void)
   /* ML-KEM-768 key exchange + AES-256-GCM messages with the PC
      (tools/pc_link.py); never returns. */
   kem_link_run();
+#elif defined(APP_MODE_W5500_TEST)
+  /* W5500 Ethernet module smoke test (SPI2); never returns. */
+  w5500_smoke_run();
 #else
   /* Run the ML-KEM / ECDH benchmark once; press the black RESET button
      on the Nucleo to run it again. */

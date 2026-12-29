@@ -88,16 +88,17 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/bench.c        # ML-KEM vs ECDH benchmark (+ heap wrappers)
     Core/Src/pqc_rng.c      # randombytes() (SHAKE128 DRBG, no TRNG on F446)
     Core/Src/kem_link.c     # ML-KEM-768 + AES-256-GCM link with the PC
+    Core/Src/w5500_port.c   # W5500 Ethernet module on SPI2
 )
 
 # ---------------------------------------------------------------------------
 # Application: BENCH = measurements (bench.c), LINK = secure link with the PC
 # (kem_link.c + tools/pc_link.py).
 # ---------------------------------------------------------------------------
-set(APP_MODE "BENCH" CACHE STRING "Firmware application: BENCH or LINK")
-set_property(CACHE APP_MODE PROPERTY STRINGS BENCH LINK)
-if(NOT APP_MODE MATCHES "^(BENCH|LINK)$")
-    message(FATAL_ERROR "APP_MODE must be BENCH or LINK")
+set(APP_MODE "BENCH" CACHE STRING "Firmware application: BENCH, LINK or W5500_TEST")
+set_property(CACHE APP_MODE PROPERTY STRINGS BENCH LINK W5500_TEST)
+if(NOT APP_MODE MATCHES "^(BENCH|LINK|W5500_TEST)$")
+    message(FATAL_ERROR "APP_MODE must be BENCH, LINK or W5500_TEST")
 endif()
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE APP_MODE_${APP_MODE}=1)
 message(STATUS "Application mode: ${APP_MODE}")
