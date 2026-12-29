@@ -11,8 +11,10 @@
 #include "w5500_port.h"
 
 #include <stdio.h>
+#include <string.h>
 #include "main.h"
 #include "spi.h"
+#include "socket.h"                       /* WIZnet ioLibrary */
 
 /* Static address for the direct PC <-> W5500 cable (PC: 10.223.111.111/16) */
 static const uint8_t net_ip[4]   = {10u, 223u, 111u, 112u};
@@ -63,6 +65,148 @@ uint8_t w5500_read8(uint16_t addr)
   uint8_t v = 0u;
   w5500_read(addr, 0u, &v, 1u);
   return v;
+}
+
+/* ======================================================================== */
+/* TCP server for the LINK mode (WIZnet ioLibrary, socket 0)                */
+/* ======================================================================== */
+#define NET_SOCK  0u
+
+static uint8_t spi_rb(void)
+{
+  uint8_t b = 0u;
+  (void)HAL_SPI_Receive(&hspi2, &b, 1u, 100u);
+  return b;
+}
+
+static void spi_wb(uint8_t b)
+{
+  (void)HAL_SPI_Transmit(&hspi2, &b, 1u, 100u);
+}
+
+static void spi_rburst(uint8_t *buf, uint16_t n)
+{
+  (void)HAL_SPI_Receive(&hspi2, buf, n, 100u);
+}
+
+static void spi_wburst(uint8_t *buf, uint16_t n)
+{
+  (void)HAL_SPI_Transmit(&hspi2, buf, n, 100u);
+}
+
+int net_init(void)
+{
+  /* All 16 KB of RX and TX buffer memory to socket 0 (one qlink peer) */
+  uint8_t memsize[2][8] = {{16u, 0u, 0u, 0u, 0u, 0u, 0u, 0u}, {16u, 0u, 0u, 0u, 0u, 0u, 0u, 0u}};
+  wiz_NetInfo ni = {0};
+  uint32_t uid = HAL_GetUIDw0() ^ HAL_GetUIDw1() ^ HAL_GetUIDw2();
+
+  w5500_hw_reset();
+  reg_wizchip_cs_cbfunc(cs_low, cs_high);
+  reg_wizchip_spi_cbfunc(spi_rb, spi_wb);
+  reg_wizchip_spiburst_cbfunc(spi_rburst, spi_wburst);
+  if (ctlwizchip(CW_INIT_WIZCHIP, (void *)memsize) != 0 || getVERSIONR() != 0x04u)
+  {
+    printf("W5500 not found\r\n");
+    return -1;
+  }
+
+  ni.mac[0] = 0x02u; ni.mac[3] = (uint8_t)(uid >> 16); ni.mac[4] = (uint8_t)(uid >> 8); ni.mac[5] = (uint8_t)uid;
+  memcpy(ni.ip, net_ip, 4u);
+  memcpy(ni.sn, net_mask, 4u);
+  memcpy(ni.gw, net_gw, 4u);
+  ni.dhcp = NETINFO_STATIC;
+  wizchip_setnetinfo(&ni);
+
+  printf("qlink TCP server %u.%u.%u.%u:%u\r\n",
+         net_ip[0], net_ip[1], net_ip[2], net_ip[3], (unsigned)NET_TCP_PORT);
+  return 0;
+}
+
+/* Drive socket 0 towards ESTABLISHED; returns 1 when a client is connected. */
+static int net_poll(void)
+{
+  switch (getSn_SR(NET_SOCK))
+  {
+    case SOCK_ESTABLISHED:
+      if (getSn_IR(NET_SOCK) & Sn_IR_CON)
+      {
+        setSn_IR(NET_SOCK, Sn_IR_CON);
+        printf("client connected\r\n");
+      }
+      return 1;
+    case SOCK_CLOSE_WAIT:
+      (void)disconnect(NET_SOCK);
+      printf("client disconnected\r\n");
+      break;
+    case SOCK_CLOSED:
+      (void)socket(NET_SOCK, Sn_MR_TCP, NET_TCP_PORT, SF_TCP_NODELAY);
+      break;
+    case SOCK_INIT:
+      (void)listen(NET_SOCK);
+      break;
+    default:                              /* LISTEN, SYNRECV, closing states */
+      break;
+  }
+  return 0;
+}
+
+void net_wait_client(void)
+{
+  while (!net_poll())
+  {
+  }
+}
+
+int net_read(uint8_t *buf, uint16_t n, uint32_t timeout_ms)
+{
+  uint32_t t0 = HAL_GetTick();
+  uint16_t got = 0u;
+
+  while (got < n)
+  {
+    if (!net_poll())
+    {
+      /* Waiting for the start of a frame: wait for the next client.
+         Inside a frame: the peer is gone, drop the partial frame. */
+      if (got == 0u && timeout_ms == HAL_MAX_DELAY)
+      {
+        continue;
+      }
+      return -1;
+    }
+    uint16_t avail = getSn_RX_RSR(NET_SOCK);
+    if (avail > 0u)
+    {
+      uint16_t want = (uint16_t)(n - got);
+      int32_t r = recv(NET_SOCK, buf + got, (avail < want) ? avail : want);
+      if (r <= 0)
+      {
+        return -1;
+      }
+      got = (uint16_t)(got + (uint16_t)r);
+    }
+    else if (timeout_ms != HAL_MAX_DELAY && (HAL_GetTick() - t0) >= timeout_ms)
+    {
+      return -1;
+    }
+  }
+  return 0;
+}
+
+void net_write(const uint8_t *buf, uint16_t n)
+{
+  uint16_t sent = 0u;
+
+  while (sent < n && getSn_SR(NET_SOCK) == SOCK_ESTABLISHED)
+  {
+    int32_t r = send(NET_SOCK, (uint8_t *)buf + sent, (uint16_t)(n - sent));
+    if (r <= 0)
+    {
+      return;
+    }
+    sent = (uint16_t)(sent + (uint16_t)r);
+  }
 }
 
 static void print_phy(uint8_t phy)

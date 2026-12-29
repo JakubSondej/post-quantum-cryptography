@@ -42,6 +42,7 @@
         { "name": "opt-Os", "displayName": "5b timing: all algorithms, PQClean -Os", "inherits": "Release", "cacheVariables": { "BENCH_ALGO": "ALL", "PQC_OPT_LEVEL": "-Os" } },
 
         { "name": "link",   "displayName": "LINK: ML-KEM-768 (PQClean -Os) + AES-256-GCM with the PC", "inherits": "Release", "cacheVariables": { "APP_MODE": "LINK", "BENCH_ALGO": "NONE", "PQC_OPT_LEVEL": "-Os" } },
+        { "name": "link-eth", "displayName": "LINK over Ethernet: W5500 TCP server 10.223.111.112:5000", "inherits": "link", "cacheVariables": { "LINK_TRANSPORT": "ETH" } },
         { "name": "w5500-test", "displayName": "W5500 Ethernet module smoke test (SPI2)", "inherits": "Release", "cacheVariables": { "APP_MODE": "W5500_TEST", "BENCH_ALGO": "NONE" } }
     ],
     "buildPresets": [

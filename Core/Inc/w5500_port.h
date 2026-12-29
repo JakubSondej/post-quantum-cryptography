@@ -23,6 +23,16 @@ void    w5500_read(uint16_t addr, uint8_t block, uint8_t *buf, uint16_t n);
 void    w5500_write(uint16_t addr, uint8_t block, const uint8_t *buf, uint16_t n);
 uint8_t w5500_read8(uint16_t addr);
 
+/* TCP server for the LINK mode (WIZnet ioLibrary, one client on socket 0) */
+#define NET_TCP_PORT  5000u
+
+int  net_init(void);                      /* 0 = W5500 found and configured */
+void net_wait_client(void);
+/* Same semantics as the UART port_read: 0 = n bytes read, -1 = timeout or
+   disconnect. timeout_ms = HAL_MAX_DELAY waits (also for a new client). */
+int  net_read(uint8_t *buf, uint16_t n, uint32_t timeout_ms);
+void net_write(const uint8_t *buf, uint16_t n);
+
 /* APP_MODE=W5500_TEST: print chip version / PHY state on UART, set a static
    IP so the module answers ping; never returns. */
 void w5500_smoke_run(void);

@@ -83,6 +83,20 @@ target_compile_options(pqclean PUBLIC
     "$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${CMAKE_SOURCE_DIR}/Core/Inc/pqclean_fips202_namespace.h>"
 )
 
+# ---------------------------------------------------------------------------
+# WIZnet ioLibrary_Driver v3.3.0 (W5500 TCP/IP sockets), unmodified subset.
+# The library defaults to W6300 -> select the chip here.
+# ---------------------------------------------------------------------------
+add_library(wiznet STATIC
+    third_party/ioLibrary_Driver/Ethernet/socket.c
+    third_party/ioLibrary_Driver/Ethernet/wizchip_conf.c
+    third_party/ioLibrary_Driver/Ethernet/W5500/w5500.c
+)
+target_include_directories(wiznet PUBLIC
+    third_party/ioLibrary_Driver/Ethernet
+)
+target_compile_definitions(wiznet PUBLIC _WIZCHIP_=W5500)
+
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/bench.c        # ML-KEM vs ECDH benchmark (+ heap wrappers)
@@ -102,6 +116,14 @@ if(NOT APP_MODE MATCHES "^(BENCH|LINK|W5500_TEST)$")
 endif()
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE APP_MODE_${APP_MODE}=1)
 message(STATUS "Application mode: ${APP_MODE}")
+
+# Transport of the LINK mode: UART (ST-LINK VCP) or ETH (W5500, TCP server)
+set(LINK_TRANSPORT "UART" CACHE STRING "LINK transport: UART or ETH")
+set_property(CACHE LINK_TRANSPORT PROPERTY STRINGS UART ETH)
+if(NOT LINK_TRANSPORT MATCHES "^(UART|ETH)$")
+    message(FATAL_ERROR "LINK_TRANSPORT must be UART or ETH")
+endif()
+target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE LINK_TRANSPORT_${LINK_TRANSPORT}=1)
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
@@ -151,5 +173,6 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
 
     # Add user defined libraries
     pqclean
+    wiznet
     ${CMAKE_SOURCE_DIR}/Middlewares/ST/STM32_Cryptographic/lib/libSTM32Cryptographic_CM4.a
 )

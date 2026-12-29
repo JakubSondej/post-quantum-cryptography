@@ -5,7 +5,7 @@ qlink v1 - PC side of the post-quantum link with the STM32F446RE.
   KEM : ML-KEM-768 (FIPS 203)  - kyber-py (pure Python)
   KDF : HKDF-SHA256            - cryptography
   AEAD: AES-256-GCM            - cryptography
-  Transport: serial port (ST-LINK VCP); a TCP transport can be added for Ethernet.
+  Transport: serial port (ST-LINK VCP) or TCP (W5500 Ethernet, firmware preset link-eth).
 
 Protocol: see Core/Src/kem_link.c (header comment). Summary:
   frame = A5 5A | type | len(2,LE) | payload | CRC-16/CCITT-FALSE(2,LE)
@@ -18,6 +18,7 @@ Usage:
   python tools/pc_link.py --port COM20                 # interactive, role pc
   python tools/pc_link.py --port COM20 --role mcu      # MCU generates the keys
   python tools/pc_link.py --port COM20 --selftest 10   # automatic test + timing CSV
+  python tools/pc_link.py --tcp 10.223.111.112:5000    # over Ethernet (W5500)
 
 Interactive commands: /rekey, /role pc|mcu, /quit ; any other line is sent
 encrypted. The STM32 understands "led on", "led off", "stats", "uid" and
@@ -29,6 +30,7 @@ import argparse
 import csv
 import hashlib
 import os
+import socket
 import struct
 import sys
 import time
@@ -76,6 +78,37 @@ class SerialTransport:
         # return as soon as anything arrived (read(n) alone would wait for n bytes
         # or the full timeout and add up to 50 ms to every round trip)
         return self.s.read(min(n, max(1, self.s.in_waiting)))
+
+    def close(self) -> None:
+        self.s.close()
+
+
+class TcpTransport:
+    """Same interface as SerialTransport, over a TCP connection to the W5500."""
+
+    def __init__(self, hostport: str):
+        host, _, port = hostport.rpartition(":")
+        self.s = socket.create_connection((host, int(port)), timeout=5.0)
+        self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.s.settimeout(0.05)
+        time.sleep(0.1)
+        try:                                   # drop the "ready" STAT, like reset_input_buffer()
+            while self.s.recv(4096):
+                pass
+        except socket.timeout:
+            pass
+
+    def write(self, data: bytes) -> None:
+        self.s.sendall(data)
+
+    def read(self, n: int) -> bytes:
+        try:
+            data = self.s.recv(n)
+        except socket.timeout:
+            return b""
+        if not data:
+            raise RuntimeError("TCP connection closed by the STM32")
+        return data
 
     def close(self) -> None:
         self.s.close()
@@ -335,14 +368,16 @@ def selftest(link: Link, n: int, out: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", required=True, help="serial port, e.g. COM20")
+    tr = ap.add_mutually_exclusive_group(required=True)
+    tr.add_argument("--port", help="serial port, e.g. COM20")
+    tr.add_argument("--tcp", metavar="HOST:PORT", help="TCP (W5500), e.g. 10.223.111.112:5000")
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--role", choices=ROLE, default="pc", help="pc: PC generates keys; mcu: STM32 generates keys")
     ap.add_argument("--selftest", type=int, metavar="N", help="run N handshakes (alternating roles) + messages")
     ap.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "tests" / "link"))
     a = ap.parse_args()
 
-    link = Link(SerialTransport(a.port, a.baud))
+    link = Link(TcpTransport(a.tcp) if a.tcp else SerialTransport(a.port, a.baud))
     try:
         if a.selftest:
             selftest(link, a.selftest, Path(a.out))

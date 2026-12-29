@@ -7,7 +7,8 @@
   *  KDF      : HKDF-SHA256 (ST CMOX)
   *  AEAD     : AES-256-GCM, 16 B tag (ST CMOX)
   *  Transport: USART2 / ST-LINK VCP 115200 8N1 (port_read/port_write below are
-  *             the only transport-specific functions -> Ethernet later)
+  *             the only transport-specific functions), or with LINK_TRANSPORT=ETH
+  *             a TCP server on the W5500 (w5500_port.c, port NET_TCP_PORT)
   *
   *  Frame:  A5 5A | type (1) | len (2, LE) | payload (len) | CRC-16 (2, LE)
   *          CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) over type|len|payload
@@ -47,6 +48,7 @@
 #include "main.h"
 #include "usart.h"
 #include "kem_link.h"
+#include "w5500_port.h"
 
 #include "cmox_crypto.h"
 #include "randombytes.h"
@@ -109,6 +111,9 @@ static uint32_t msgs_rx, msgs_tx, auth_fail;
 /* ======================================================================== */
 static int port_read(uint8_t *buf, uint16_t n, uint32_t timeout_ms)
 {
+#if defined(LINK_TRANSPORT_ETH)
+  return net_read(buf, n, timeout_ms);
+#endif
   if (__HAL_UART_GET_FLAG(&huart2, UART_FLAG_ORE))
   {
     __HAL_UART_CLEAR_OREFLAG(&huart2);
@@ -118,6 +123,10 @@ static int port_read(uint8_t *buf, uint16_t n, uint32_t timeout_ms)
 
 static void port_write(const uint8_t *buf, uint16_t n)
 {
+#if defined(LINK_TRANSPORT_ETH)
+  net_write(buf, n);
+  return;
+#endif
   (void)HAL_UART_Transmit(&huart2, buf, n, HAL_MAX_DELAY);
 }
 
@@ -494,6 +503,15 @@ void kem_link_run(void)
   DWT->CYCCNT = 0u;
   DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
   pqc_rng_reset();
+#if defined(LINK_TRANSPORT_ETH)
+  if (net_init() != 0)
+  {
+    for (;;)
+    {
+    }
+  }
+  net_wait_client();
+#endif
   {
     uint32_t boot = DWT->CYCCNT ^ HAL_GetTick();
     pqc_rng_mix((const uint8_t *)&boot, sizeof(boot));
