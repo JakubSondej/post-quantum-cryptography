@@ -1,0 +1,17 @@
+
+=== W5500 smoke test (SPI2 10500 kHz) ===
+VERSIONR=0x04 OK
+MAC=02:00:00:36:67:60 IP=10.223.111.112 (readback OK)
+PHYCFGR=0xBA link=DOWN speed=100M duplex=half
+PHYCFGR=0xBA link=DOWN speed=100M duplex=half
+PHYCFGR=0xBF link=UP speed=100M duplex=full
+PHYCFGR=0xBF link=UP speed=100M duplex=full
+PHYCFGR=0xBF link=UP speed=100M duplex=full
+PHYCFGR=0xBF link=UP speed=100M duplex=full
+PHYCFGR=0xBF link=UP speed=100M duplex=full
+PHYCFGR=0xBF link=UP speed=100M duplex=full
+PHYCFGR=0xBF link=UP speed=100M duplex=full
+PHYCFGR=0xBF link=UP speed=100M duplex=full
+PHYCFGR=0xBF link=UP speed=100M duplex=full
+PHYCFGR=0xBF link=UP speed=100M duplex=full
+PHYCFGR=0xBF link=UP speed=100M duplex=full
