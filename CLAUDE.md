@@ -31,6 +31,7 @@ RAM, Flash, CPU, porównanie z ECDH, ocena przydatności PQC; potem komunikacja 
 | `feature/mlkem-benchmark` | benchmark ML-KEM vs ECDH (v3) |
 | `feature/measurements` | Flash/RAM per algorytm, `-O2`/`-Os`, raport, README |
 | `feature/kem-uart-link` | komunikacja ML-KEM-768 + AES-256-GCM z PC przez UART (qlink v1) |
+| `feature/w5500-ethernet` | qlink przez Ethernet: moduł W5500 na SPI2, serwer TCP (preset `link-eth`) |
 
 ## Struktura
 - `Core/Src/bench.c` - benchmark: DWT cykle (min/avg/max, 50 iteracji, IRQ off), stos (malowanie 0xA5),
@@ -48,7 +49,13 @@ RAM, Flash, CPU, porównanie z ECDH, ocena przydatności PQC; potem komunikacja 
   Paczka źródłowa: `C:\work\stm32cube-expansion-crypto\STM32CubeExpansion_Crypto_V5.0.0` (przykłady dla NUCLEO-L476RG/G474RE = M4).
 - `tools/size_report.py` (Flash/RAM z .map -> `tests/size/`), `tools/report.py` (tabele + SVG -> `tests/report/`),
   `tools/pc_link.py` (strona PC qlink: czat, `--role pc|mcu`, `--selftest N` -> `tests/link/`).
-- Presety: `Debug`, `Release`, `size-*`, `opt-O2`, `opt-Os`, `link`.
+- `Core/Src/w5500_port.c` - W5500 na SPI2 (PB13/14/15, CS PB12, RST PB1, INT PC4 nieużywany):
+  surowe rejestry + test dymny (`APP_MODE=W5500_TEST`), serwer TCP `net_init/net_read/net_write`.
+  `kem_link.c` wybiera transport przez `LINK_TRANSPORT` = UART|ETH (`#if` w `port_read/port_write`).
+- `third_party/ioLibrary_Driver/` - WIZnet v3.3.0 (MIT), 6 plików bez zmian; biblioteka `wiznet` w CMake.
+- Sieć: STM32 10.223.111.112/16 port 5000, PC (karta „Ethernet”) 10.223.111.111/16, kabel bezpośrednio.
+  `pc_link.py --tcp 10.223.111.112:5000`. Opis dla użytkownika: `docs/ethernet.md`.
+- Presety: `Debug`, `Release`, `size-*`, `opt-O2`, `opt-Os`, `link`, `link-eth`, `w5500-test`.
 
 ## Pułapki, które już wystąpiły
 1. GCC -O3 zamienia `malloc`+zerowanie w PQClean na `calloc` -> wrapper sterty musi owijać też calloc/realloc
@@ -59,6 +66,11 @@ RAM, Flash, CPU, porównanie z ECDH, ocena przydatności PQC; potem komunikacja 
 4. newlib-nano printf: brak `%llu` i float - drukować liczby całkowite 32-bit.
 5. Diagnoza HardFault bez debuggera: `cube programmer -c port=SWD mode=HOTPLUG -r32 0xE000ED28 20` (CFSR/HFSR/BFAR),
    ramka stosu z SP, `arm-none-eabi-addr2line` na właściwym ELF (Debug vs Release!).
+6. ioLibrary WIZnet domyślnie wybiera układ **W6300** (`wizchip_conf.h`) -> `_WIZCHIP_=W5500` ustawione w CMake.
+7. SPI1 odpada dla W5500: PA5 (SCK) to dioda LD2 używana przez komendę `led on` -> SPI2 na CN10.
+8. `FAIL.txt` z ST-LINK i napięcie celu ~0,7 V = zwarcie zasilania modułu (zamienione 3.3V/GND);
+   sprawdzać `cube programmer -c port=SWD mode=HOTPLUG` (pole Voltage).
+9. Wireshark jest zainstalowany, ale bez Npcap (nie przechwytuje Ethernetu).
 
 ## Najważniejsze wyniki (168 MHz, tests/v3.txt, tests/report/report.md)
 - PQClean -O3 ML-KEM-512: keygen 5,95 / encaps 6,53 / decaps 7,63 ms; ML-KEM-768: 9,66 / 10,65 / 12,18 ms.
@@ -71,8 +83,12 @@ RAM, Flash, CPU, porównanie z ECDH, ocena przydatności PQC; potem komunikacja 
 - LINK (UART 115200): handshake 244 ms (rola pc, STM32 encaps 10,7 ms) / 265 ms (rola mcu, keygen+decaps 21,9 ms);
   >90 % czasu to transmisja. AES-GCM ~1,8 us/B. Szacunek: ML-KEM wygrywa z ECDH end-to-end powyżej ~740 kbit/s.
 - Protokół nie uwierzytelnia stron (brak podpisów) - chroni przed podsłuchem, nie przed aktywnym MITM.
+- LINK przez Ethernet (W5500, SPI 10,5 Mbit/s, tests/ethernet): handshake 52,5 ms (rola pc) / 47,3 ms (rola mcu),
+  obliczenia STM32 bez zmian; ok. 1/3 czasu to kyber-py na PC. RTT wiadomości 16/256/1000 B: 3,8/6,4/12,5 ms.
 
 ## Następne kroki (uzgodnione / do wyboru)
-- **Ethernet**: F446RE nie ma MAC - rekomendacja moduł **W5500 po SPI** (sprzętowy TCP/IP), podmiana `port_read/port_write`
-  w `kem_link.c` + `TcpTransport` w `pc_link.py`. Sprzęt jeszcze niewybrany przez użytkownika.
-- Opcjonalnie: uwierzytelnienie ML-DSA (CMOX v5), pqm4 (asm M4), pomiar energii (zworka IDD JP6), wyższa prędkość UART.
+- Cel użytkownika: wymiana kluczy + **wybór rodzaju szyfrowania** + komunikacja po Ethernet. Propozycja: qlink v2
+  z identyfikatorem zestawu w HELLO (KEM: ML-KEM-512/768, X25519, P-256, hybryda X25519+ML-KEM-768;
+  AEAD: AES-256-GCM / ChaCha20-Poly1305 z CMOX), `pc_link.py --kem/--aead`. Szczegóły: `docs/ethernet.md` pkt 7.
+- Uwierzytelnienie ML-DSA (CMOX v5), szybsza strona PC (liboqs), szyfrowane STAT, DMA/INT dla W5500, DHCP,
+  pomiar energii (zworka IDD JP6), pqm4 (asm M4).
